@@ -22,6 +22,23 @@ LINE into `~/.local/share/line-linux/prefix`, and adds an app-grid entry. Pass
 `--yes`, `--no-deps`, or `--dry-run` to `./install.sh` (or after `bash -s --`
 when piping to Bash).
 
+## Supported Linux distributions
+
+line-linux is tested with LINE 26.6 on these releases, with GNOME, KDE Plasma,
+Cinnamon, and COSMIC on Wayland and X11. Other releases may work too.
+
+| Distribution | Tested releases | Setup notes |
+|---|---|---|
+| Ubuntu | 20.04, 22.04, 24.04, 26.04, 26.10 | Use WineHQ on 20.04 and 22.04; their packaged Wine is too old. Ubuntu 20.04 lacks GTK 4, so image paste and the screenshot editor are unavailable. |
+| Debian | 12, 13 | Use WineHQ on Debian 12; its packaged Wine is too old. |
+| Linux Mint | 22.3 Cinnamon | Install Mint first; the live session runs out of space unpacking 32-bit Wine. |
+| Pop!_OS | 24.04 LTS COSMIC | Uses Pop!_OS's packaged Wine. |
+| Zorin OS | 18.1 Core | If setup asks about `/etc/gtk-3.0/settings.ini.real` while installing 32-bit Wine, press Enter to keep the current configuration. |
+| Fedora | 43 | Uses Fedora's Wine Staging package. |
+| Arch Linux | Rolling release | Automatic AUR package installation uses `paru` or `yay`. |
+| CachyOS | 261123 KDE Plasma | Run `sudo pacman -S --needed base-devel` first if it is missing, so `paru` can build `osslsigncode`. |
+| openSUSE | Tumbleweed | Uses openSUSE's packaged Wine. |
+
 ## What it does
 
 Plain Wine cannot run current LINE releases. `line-linux` sets up a dedicated
@@ -72,8 +89,6 @@ For `--no-deps` or other distributions:
 
 Setup also uses `curl` and `gawk`. Optional extras are `xclip` (for the Wayland
 chat capture button and `line-linux capture`) and `mpv` (fallback video player).
-Tested on Ubuntu, Debian, Fedora, openSUSE Tumbleweed, and Arch with GNOME
-on Wayland and KDE Plasma on Wayland and X11.
 
 ## Commands
 
