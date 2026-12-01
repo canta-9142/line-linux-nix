@@ -53,6 +53,8 @@ Wine prefix and keeps these fixes in place across Wine and LINE updates:
   Linux video player.
 - Hides LINE's floating X11 drop-shadow windows while keeping resize edges
   working on the active window.
+- Closes the small window Wine opens for LINE's tray icon on desktops
+  without an X11 system tray, such as COSMIC.
 - Opens the desktop screenshot picker from LINE's chat capture button on
   Wayland. After taking the screenshot, you can crop it or draw on it in the
   editor. Click Use image to add it to the same chat as an unsent image. To

@@ -817,14 +817,14 @@ cmd_fonts() {
 # The helpers wait for LINE.exe to start and exit with it; each one runs once.
 start_helpers() {
   [[ -n ${DISPLAY:-} ]] || return 0
+  # The window watcher also closes Wine's stand-alone tray window, so it
+  # runs even when LINE's shadows are kept.
   local windows=()
   if [[ ${XDG_SESSION_TYPE:-} == wayland ]] && command -v xclip >/dev/null; then
     windows+=(--capture-command "$SELF")
   fi
-  if [[ ${LINE_KEEP_SHADOWS:-0} != 1 ]] || (( ${#windows[@]} )); then
-    [[ ${LINE_KEEP_SHADOWS:-0} != 1 ]] || windows+=(--keep-shadows)
-    (setsid python3 -I "$ROOT/lib/hide-shadows.py" "${windows[@]}" >/dev/null 2>&1 &)
-  fi
+  [[ ${LINE_KEEP_SHADOWS:-0} != 1 ]] || windows+=(--keep-shadows)
+  (setsid python3 -I "$ROOT/lib/hide-shadows.py" "${windows[@]}" >/dev/null 2>&1 &)
   # Offer copied images as files (the only way LINE pastes them) and remove
   # the Zone.Identifier files Wine leaves next to downloads.
   local tidy=(--downloads "$(xdg_dir DOWNLOAD Downloads)")

@@ -18,6 +18,12 @@ whatever app is underneath. The watcher re-applies this when the active
 window changes or Wine changes the opacity or shape. The windows still exist,
 so Wine and LINE are unaffected.
 
+It also closes Wine's stand-alone tray window. Wine shows LINE's tray icon
+in that small, untitled explorer.exe window when the desktop has no X11
+system tray, as on COSMIC, and the window manager draws it with a title bar
+next to LINE. Closing it is what its close button does: Wine hides it for
+the rest of the session. Only the window from LINE's own prefix is closed.
+
 On Wayland the watcher can also replace LINE's blank screenshot overlay
 with the desktop picker. It only redirects LINE's borderless, always-on-top,
 fullscreen capture window, not ordinary LINE windows.
@@ -96,9 +102,18 @@ class XKeyEvent(ctypes.Structure):
     ]
 
 
+class XClientMessageEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int), ("serial", ctypes.c_ulong),
+        ("send_event", ctypes.c_int), ("display", Display),
+        ("window", Window), ("message_type", ctypes.c_ulong),
+        ("format", ctypes.c_int), ("data", ctypes.c_long * 5),
+    ]
+
+
 class XEvent(ctypes.Union):
     _fields_ = [("type", ctypes.c_int), ("xmap", XMapEvent), ("xproperty", XPropertyEvent),
-                ("xkey", XKeyEvent), ("pad", ctypes.c_long * 24)]
+                ("xkey", XKeyEvent), ("xclient", XClientMessageEvent), ("pad", ctypes.c_long * 24)]
 
 
 ErrorHandler = ctypes.CFUNCTYPE(ctypes.c_int, Display, ctypes.c_void_p)
@@ -133,6 +148,7 @@ UNMAP_NOTIFY = 18
 MAP_NOTIFY = 19
 CONFIGURE_NOTIFY = 22
 PROPERTY_NOTIFY = 28
+CLIENT_MESSAGE = 33
 KEY_PRESS, KEY_RELEASE = 2, 3
 KEY_PRESS_MASK, KEY_RELEASE_MASK = 1, 2
 CONTROL_MASK = 4
@@ -169,8 +185,8 @@ x.XTranslateCoordinates.argtypes = [Display, Window, Window, ctypes.c_int, ctype
 IS_VIEWABLE = 2
 
 
-def line_window(dpy, root, win):
-    """Return (titled, depth, (x, y, w, h)) for a viewable LINE window, else None."""
+def viewable_class(dpy, win):
+    """(attributes, lowercase WM_CLASS class) of a viewable window, else None."""
     attrs = XWindowAttributes()
     if not x.XGetWindowAttributes(dpy, win, ctypes.byref(attrs)) or attrs.map_state != IS_VIEWABLE:
         return None
@@ -181,8 +197,16 @@ def line_window(dpy, root, win):
     for ptr in (hint.res_name, hint.res_class):
         if ptr:
             x.XFree(ptr)
-    if cls != b"line.exe":
+    return attrs, cls
+
+
+def line_window(dpy, root, win, found=None):
+    """Return (titled, depth, (x, y, w, h)) for a viewable LINE window, else None.
+    `found` is viewable_class's result if the caller already has it."""
+    found = found or viewable_class(dpy, win)
+    if not found or found[1] != b"line.exe":
         return None
+    attrs = found[0]
     # Not XFetchName: it only reads STRING titles, and Wine stores a title
     # outside Latin-1, such as a Thai chat name, as COMPOUND_TEXT.
     titled = get_property(dpy, win, XA_WM_NAME, ANY_PROPERTY_TYPE)[0] > 0
@@ -232,6 +256,34 @@ def get_property(dpy, win, atom, kind):
 def prop32(dpy, win, atom, kind=XA_CARDINAL):
     """First value of a 32-bit property, or None if it isn't set."""
     return get_property(dpy, win, atom, kind)[1]
+
+
+def wine_prefix(pid):
+    """The Wine prefix a process runs in, or None if its environment can't be read."""
+    try:
+        with open(f"/proc/{pid}/environ", "rb") as f:
+            env = dict(item.split(b"=", 1) for item in f.read().split(b"\0") if b"=" in item)
+    except OSError:
+        return None
+    path = env.get(b"WINEPREFIX") or os.path.join(env.get(b"HOME", b""), b".wine")
+    return os.path.realpath(path)
+
+
+def close_wine_tray(dpy, win, attrs):
+    """Close Wine's stand-alone tray window if it belongs to LINE's prefix."""
+    ours = os.environ.get("WINEPREFIX")
+    if (attrs.override_redirect or not ours
+            or get_property(dpy, win, XA_WM_NAME, ANY_PROPERTY_TYPE)[0] > 0):
+        return
+    pid = prop32(dpy, win, x.XInternAtom(dpy, b"_NET_WM_PID", False))
+    if not pid or wine_prefix(pid) != os.path.realpath(ours).encode():
+        return
+    event = XEvent()
+    event.xclient = XClientMessageEvent(
+        type=CLIENT_MESSAGE, display=dpy, window=win, format=32,
+        message_type=x.XInternAtom(dpy, b"WM_PROTOCOLS", False))
+    event.xclient.data[0] = x.XInternAtom(dpy, b"WM_DELETE_WINDOW", False)
+    x.XSendEvent(dpy, win, False, 0, ctypes.byref(event))
 
 
 def active_window(dpy, root):
@@ -436,7 +488,11 @@ def scan(dpy, root, *, shadows=True, capture=None):
     chat = None
     active = active_window(dpy, root) if shadows or capture else None
     for win in windows:
-        info = line_window(dpy, root, win)
+        found = viewable_class(dpy, win)
+        if found and found[1] == b"explorer.exe":
+            close_wine_tray(dpy, win, found[0])
+            continue
+        info = line_window(dpy, root, win, found)
         if info is None:
             continue
         is_titled, depth, rect = info
